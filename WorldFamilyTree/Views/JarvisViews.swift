@@ -39,7 +39,7 @@ struct JarvisView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(jarvis.isRunning ? .red : .accentColor)
+                        .tint(jarvis.isRunning ? Color.red : Color.accentColor)
                         .disabled(store.data.people.isEmpty)
                     }
                     .padding(.vertical, 6)

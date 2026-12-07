@@ -445,8 +445,9 @@ final class TreeStore: ObservableObject {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             let raw = try Data(contentsOf: url)
-            let text = String(data: raw, encoding: .utf8)
-                ?? String(data: raw, encoding: .utf16)
+            let bytes = [UInt8](raw.prefix(2))
+            let isUTF16 = bytes == [0xFF, 0xFE] || bytes == [0xFE, 0xFF]
+            let text = (isUTF16 ? String(data: raw, encoding: .utf16) : String(data: raw, encoding: .utf8))
                 ?? String(data: raw, encoding: .isoLatin1)
                 ?? ""
             prepareImport(text: text, treeName: url.deletingPathExtension().lastPathComponent)

@@ -48,7 +48,7 @@ struct TreeHomeView: View {
         VStack(spacing: 20) {
             Image(systemName: "tree.fill")
                 .font(.system(size: 72))
-                .foregroundStyle(.green.gradient)
+                .foregroundStyle(Color.green.gradient)
             Text("Start your World Family Tree")
                 .font(.title2.bold())
             Text("Import a GEDCOM (.ged) file from Ancestry, FamilySearch, MyHeritage, FamilyTreeDNA or any genealogy app. Jarvis will start researching famous connections automatically.")
@@ -523,7 +523,7 @@ struct PedigreeView: View {
         } else {
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4]))
-                .foregroundColor(.secondary.opacity(0.5))
+                .foregroundColor(Color.secondary.opacity(0.5))
                 .overlay(Text("Unknown").font(.caption2).foregroundColor(.secondary))
                 .padding(.vertical, 3)
         }

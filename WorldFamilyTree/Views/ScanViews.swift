@@ -82,12 +82,12 @@ struct FaceScanView: View {
                 Task { await load(item) }
             }
             .fullScreenCover(isPresented: $showCamera) {
-                CameraPicker { result in
+                CameraPicker(onPick: { result in
                     switch result {
                     case .image(let img): Task { await process(image: img) }
                     case .video(let url): Task { await process(videoURL: url) }
                     }
-                }
+                }, onClose: { showCamera = false })
                 .ignoresSafeArea()
             }
             .fullScreenCover(isPresented: $showLive) {
@@ -356,7 +356,7 @@ struct CameraPicker: UIViewControllerRepresentable {
     }
 
     var onPick: (Result) -> Void
-    @Environment(\.dismiss) private var dismiss
+    var onClose: () -> Void
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
@@ -384,11 +384,11 @@ struct CameraPicker: UIViewControllerRepresentable {
             } else if let img = info[.originalImage] as? UIImage {
                 parent.onPick(.image(img))
             }
-            parent.dismiss()
+            parent.onClose()
         }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            parent.dismiss()
+            parent.onClose()
         }
     }
 }
