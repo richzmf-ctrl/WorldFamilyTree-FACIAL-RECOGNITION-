@@ -57,5 +57,6 @@ The repository contained no V0.1.0 / V0.2.0 source code (only a README), so ther
 | Observatory | Private always-on server | ⚠️ | Documented design only; not included in the IPA |
 
 ## Verified vs. unverified
+* **Latest CI result:** 44/44 core engine tests and 7/7 app tests on the iPhone simulator passed, zero compiler warnings, unsigned Release IPA archived (`EarthwatchOS-0.3.0-3-unsigned.ipa`, ~1.7 MB).
 * **Verified automatically in CI:** compilation for iOS device and simulator, core engine tests, app tests (persistence round-trip, encryption at rest, consent revocation deleting templates, GEDCOM-driven JARVIS suggestions, Vision on a blank image, honest offline refresh logging).
 * **Not verifiable in CI (needs a physical iPhone):** Face ID, camera capture, real-world face verification accuracy, speech recognition, background task scheduling frequency, live network feeds (CI runners do not exercise the app's network calls). Please test these on device after signing.
