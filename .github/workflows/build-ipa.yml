@@ -1,0 +1,89 @@
+name: Build EARTHWATCH IPA
+
+# Builds the iOS app on GitHub-hosted macOS runners, so no Mac is needed.
+# Output: an UNSIGNED .ipa (artifact "EarthwatchOS-ipa") ready to be signed by Signulous / AltStore / Sideloadly.
+
+on:
+  push:
+    branches: [ main, "claude/**" ]
+    tags: [ "v*" ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-tests:
+    name: Core engine tests (swift test)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)" && xcodebuild -version
+      - name: Run EarthwatchCore tests
+        working-directory: Core
+        run: swift test --parallel 2>&1 | tee ../core-tests.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-test-log
+          path: core-tests.log
+
+  ios-build:
+    name: Build iOS app + unsigned IPA
+    runs-on: macos-15
+    needs: core-tests
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)" && xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Run app unit tests on simulator
+        run: |
+          set -o pipefail
+          SIM=$(xcrun simctl list devices available | grep -E "iPhone 16 Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}")
+          [ -z "$SIM" ] && SIM=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | grep -oE "[0-9A-F-]{36}")
+          echo "Simulator: $SIM"
+          xcodebuild test -project EarthwatchOS.xcodeproj -scheme EarthwatchOS \
+            -destination "id=$SIM" CODE_SIGNING_ALLOWED=NO | tee app-tests.log | xcpretty || (tail -200 app-tests.log; exit 1)
+      - name: Archive (unsigned, iphoneos)
+        run: |
+          set -o pipefail
+          xcodebuild archive -project EarthwatchOS.xcodeproj -scheme EarthwatchOS -configuration Release \
+            -sdk iphoneos -destination "generic/platform=iOS" -archivePath build/EarthwatchOS.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tee archive.log | xcpretty || (tail -200 archive.log; exit 1)
+      - name: Package IPA
+        run: |
+          APP=build/EarthwatchOS.xcarchive/Products/Applications/EarthwatchOS.app
+          test -d "$APP"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP" build/ipa/Payload/
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Info.plist")
+          BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Info.plist")
+          (cd build/ipa && zip -qry "../EarthwatchOS-${VERSION}-${BUILD}-unsigned.ipa" Payload)
+          ls -la build/*.ipa
+          shasum -a 256 build/*.ipa | tee build/SHA256SUMS.txt
+          echo "IPA_PATH=$(ls build/*.ipa)" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EarthwatchOS-ipa
+          path: |
+            build/*.ipa
+            build/SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Publish GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/*.ipa
+            build/SHA256SUMS.txt
+          body_path: docs/RELEASE_NOTES.md
