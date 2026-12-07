@@ -92,7 +92,8 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-public enum ArchiveSection: String, Codable, CaseIterable, Sendable {
+public enum ArchiveSection: String, Codable, CaseIterable, Identifiable, Sendable {
+    public var id: String { rawValue }
     case biography = "Biography", relationships = "Family relationships", photographs = "Photographs", videos = "Videos",
          documents = "Historical documents", records = "Genealogy records", notes = "Research notes", citations = "Source citations",
          locations = "Confirmed historical locations", checkIns = "Voluntary safety check-ins"

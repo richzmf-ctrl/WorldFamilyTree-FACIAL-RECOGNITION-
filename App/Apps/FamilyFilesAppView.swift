@@ -171,7 +171,6 @@ struct PersonArchiveView: View {
     }
 }
 
-extension ArchiveSection: Identifiable { public var id: String { rawValue } }
 
 struct ArchiveNoteEditor: View {
     @EnvironmentObject var model: AppModel
