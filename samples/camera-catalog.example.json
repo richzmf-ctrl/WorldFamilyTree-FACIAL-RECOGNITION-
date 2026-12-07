@@ -1,0 +1,15 @@
+[
+  {
+    "id": "6F1B1E0C-2B7A-4C55-9B9E-3E4B1D9A0001",
+    "name": "Example – replace with a real, authorized feed",
+    "category": "Highway conditions",
+    "kind": "Refreshing still image (JPEG)",
+    "url": "https://example.org/cameras/i-80-exit-12.jpg",
+    "latitude": 40.0,
+    "longitude": -100.0,
+    "provider": "Your state Department of Transportation",
+    "authorizationNote": "Published by the provider for public viewing",
+    "isFavorite": false,
+    "snapshotIntervalSeconds": 60
+  }
+]
