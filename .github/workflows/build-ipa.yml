@@ -1,0 +1,68 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned app
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project WorldFamilyTree.xcodeproj \
+            -target WorldFamilyTree \
+            -configuration Release \
+            -sdk iphoneos \
+            SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tee build.log | grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Release-iphoneos/WorldFamilyTree.app || { grep -E "error" build.log | head -100; exit 1; }
+
+      - name: Package IPA
+        run: |
+          rm -rf Payload WorldFamilyTree.ipa
+          mkdir Payload
+          cp -R build/Release-iphoneos/WorldFamilyTree.app Payload/
+          zip -qry WorldFamilyTree.ipa Payload
+          ls -lh WorldFamilyTree.ipa
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WorldFamilyTree-ipa
+          path: WorldFamilyTree.ipa
+
+      - name: Publish "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest WorldFamilyTree.ipa \
+            --title "World Family Tree (latest build)" \
+            --notes "Unsigned IPA built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Install with Sideloadly (or AltStore / any sideloading tool) — it signs the app with your Apple ID." \
+            --target "$GITHUB_SHA" \
+            --prerelease

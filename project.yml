@@ -1,0 +1,31 @@
+name: WorldFamilyTree
+options:
+  bundleIdPrefix: com.worldfamilytree
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+targets:
+  WorldFamilyTree:
+    type: application
+    platform: iOS
+    sources:
+      - path: WorldFamilyTree
+        excludes:
+          - "Info.plist"
+    settings:
+      base:
+        PRODUCT_NAME: WorldFamilyTree
+        PRODUCT_BUNDLE_IDENTIFIER: com.worldfamilytree.app
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: WorldFamilyTree/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+        ENABLE_BITCODE: NO
