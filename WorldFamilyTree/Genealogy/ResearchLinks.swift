@@ -39,6 +39,9 @@ enum ResearchLinks {
         if let u = make("https://www.google.com/search", [("q", query)]) {
             out.append(Item(title: "Web search", icon: "globe", url: u))
         }
+        if let k = p.wikiTreeID, let u = URL(string: "https://www.wikitree.com/wiki/\(k)") {
+            out.insert(Item(title: "WikiTree profile \(k)", icon: "person.text.rectangle", url: u), at: 0)
+        }
         if let q = p.wikidataID, let u = URL(string: "https://www.wikidata.org/wiki/\(q)") {
             out.insert(Item(title: "Wikidata \(q)", icon: "star.circle", url: u), at: 0)
         }

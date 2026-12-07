@@ -262,12 +262,36 @@ final class TreeStore: ObservableObject {
 
     // MARK: - Faces
 
-    func addFace(personID: UUID, image: UIImage, featurePrint: Data?, revision: Int) {
+    func addFace(personID: UUID, image: UIImage, featurePrint: Data?, revision: Int, encoding: Data?) {
         let name = UUID().uuidString + ".jpg"
         if let jpg = image.jpegData(compressionQuality: 0.85) {
             try? jpg.write(to: Self.facesDirectory.appendingPathComponent(name))
         }
-        data.faces.append(FaceSample(personID: personID, imageFileName: name, featurePrint: featurePrint, revision: revision))
+        data.faces.append(FaceSample(personID: personID, imageFileName: name, featurePrint: featurePrint, revision: revision, encoding: encoding))
+    }
+
+    private var upgradingFaces = false
+
+    /// Computes face_recognition encodings for faces tagged before the engine was added.
+    func upgradeFaceEncodings() {
+        guard !upgradingFaces, FaceEngine.usesFaceRecognition else { return }
+        let pending = data.faces.filter { $0.encoding == nil }
+        guard !pending.isEmpty else { return }
+        upgradingFaces = true
+        let jobs: [(UUID, URL)] = pending.map { ($0.id, Self.facesDirectory.appendingPathComponent($0.imageFileName)) }
+        Task.detached(priority: .utility) {
+            var results: [UUID: Data] = [:]
+            for (id, url) in jobs {
+                guard let img = UIImage(contentsOfFile: url.path), let enc = FaceEngine.encoding(forCrop: img) else { continue }
+                results[id] = enc
+            }
+            await MainActor.run {
+                for i in self.data.faces.indices {
+                    if let enc = results[self.data.faces[i].id] { self.data.faces[i].encoding = enc }
+                }
+                self.upgradingFaces = false
+            }
+        }
     }
 
     func removeFace(_ sample: FaceSample) {
@@ -331,7 +355,6 @@ final class TreeStore: ObservableObject {
             let cutoff = Date().addingTimeInterval(-7 * 24 * 3600)
             order = order.filter { id in
                 guard let p = data.people[id] else { return false }
-                if p.wikidataID != nil { return true }
                 return (p.lastResearched ?? .distantPast) < cutoff
             }
         }
@@ -369,27 +392,53 @@ final class TreeStore: ObservableObject {
         return p
     }
 
-    enum WikidataRole { case father, mother, child }
+    enum WikidataRole { case father, mother, child, spouse }
 
-    /// Adds (or finds and links) a Wikidata relative of `anchorID`. Returns the tree id and whether it was newly created.
+    func applyWikiTree(key: String, to personID: UUID) {
+        data.people[personID]?.wikiTreeID = key
+    }
+
+    /// True when a person may still be alive. Jarvis never searches public records for living people.
+    func isLikelyLiving(_ id: UUID) -> Bool {
+        guard let p = person(id) else { return true }
+        if p.deathDate != nil || p.deathPlace != nil { return false }
+        let year = Calendar.current.component(.year, from: Date())
+        if let b = p.birthYear { return b > year - 100 }
+        if let gen = homeAncestors()?[id], gen >= 3 { return false }
+        let childYears = children(of: id).compactMap { $0.birthYear }
+        if let oldest = childYears.min(), oldest < year - 90 { return false }
+        return true
+    }
+
     @discardableResult
     func linkWikidataRelative(_ e: WDEntity, places: [String: String], role: WikidataRole, of anchorID: UUID) -> (id: UUID, created: Bool)? {
+        let probe = Self.person(from: e, places: places)
+        let anchorQ = data.people[anchorID]?.wikidataID
+        let anchorIsMother = anchorQ.map { e.mothers.contains($0) } ?? false
+        return linkExternalRelative(probe, role: role, of: anchorID, anchorIsMother: anchorIsMother) { $0.wikidataID == e.id }
+    }
+
+    /// Adds (or finds and links) a relative found in an outside source. Returns the tree id and
+    /// whether a new person was created. Existing people that strongly match are merged instead
+    /// (this is how separate trees get combined through common ancestors).
+    @discardableResult
+    func linkExternalRelative(_ probe: Person, role: WikidataRole, of anchorID: UUID, anchorIsMother: Bool = false,
+                              isSameRecord: (Person) -> Bool) -> (id: UUID, created: Bool)? {
         guard let anchor = data.people[anchorID] else { return nil }
         var d = data
-        let probe = Self.person(from: e, places: places)
 
-        var targetID: UUID? = d.people.values.first(where: { $0.wikidataID == e.id })?.id
+        var targetID: UUID? = d.people.values.first(where: isSameRecord)?.id
         if targetID == nil {
             let candidates: [Person]
             switch role {
             case .father: candidates = [anchor.fatherID].compactMap { $0 }.compactMap { d.people[$0] }
             case .mother: candidates = [anchor.motherID].compactMap { $0 }.compactMap { d.people[$0] }
             case .child: candidates = d.people.values.filter { $0.fatherID == anchorID || $0.motherID == anchorID }
+            case .spouse: candidates = anchor.spouseIDs.compactMap { d.people[$0] }
             }
             targetID = candidates.first(where: { TreeMerger.namesCompatible($0, probe) })?.id
         }
         if targetID == nil {
-            // Combine trees: a strong match anywhere in the tree is the same person.
             let key = TreeMerger.soundex(TreeMerger.norm(probe.surname))
             var best: (UUID, Int)?
             for other in d.people.values where TreeMerger.soundex(TreeMerger.norm(other.surname)) == key {
@@ -402,9 +451,12 @@ final class TreeStore: ObservableObject {
         let id: UUID
         var created = false
         if let t = targetID, var existing = d.people[t] {
-            existing.wikidataID = e.id
-            existing.isFamous = true
-            if existing.famousDescription == nil { existing.famousDescription = e.description }
+            if existing.wikidataID == nil { existing.wikidataID = probe.wikidataID }
+            if existing.wikiTreeID == nil { existing.wikiTreeID = probe.wikiTreeID }
+            if probe.isFamous {
+                existing.isFamous = true
+                if existing.famousDescription == nil { existing.famousDescription = probe.famousDescription }
+            }
             if existing.birthDate == nil { existing.birthDate = probe.birthDate }
             if existing.deathDate == nil { existing.deathDate = probe.deathDate }
             if existing.birthPlace == nil { existing.birthPlace = probe.birthPlace }
@@ -427,12 +479,13 @@ final class TreeStore: ObservableObject {
             if d.people[anchorID]?.motherID == nil { d.people[anchorID]?.motherID = id }
             if let f = d.people[anchorID]?.fatherID, d.people[anchorID]?.motherID == id { Self.marry(&d, id, f) }
         case .child:
-            let anchorIsMother = anchor.sex == .female || (anchor.wikidataID.map { e.mothers.contains($0) } ?? false)
-            if anchorIsMother {
+            if anchor.sex == .female || anchorIsMother {
                 if d.people[id]?.motherID == nil { d.people[id]?.motherID = anchorID }
             } else {
                 if d.people[id]?.fatherID == nil { d.people[id]?.fatherID = anchorID }
             }
+        case .spouse:
+            Self.marry(&d, anchorID, id)
         }
         data = d
         return (id, created)

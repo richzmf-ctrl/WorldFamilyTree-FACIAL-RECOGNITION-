@@ -1,9 +1,12 @@
 import Foundation
 import SwiftUI
 
-/// "Jarvis": an autonomous research agent that walks your tree, finds notable / famous
-/// matches in Wikidata, extends the tree with their documented ancestors and relatives,
-/// combines duplicates, and keeps researching the new people it adds.
+/// "Jarvis": an autonomous research agent. For everyone in your tree it
+///  1. searches public genealogy records (WikiTree, 30M+ ordinary people) and pulls in the
+///     documented parents, grandparents, spouses and children of each confirmed match,
+///  2. checks Wikidata for famous / notable people and their relatives,
+///  3. merges anyone already in the tree (combining trees through common ancestors),
+/// and then keeps researching every new person it adds. Living people are never searched.
 @MainActor
 final class JarvisEngine: ObservableObject {
     enum Keys {
@@ -11,6 +14,14 @@ final class JarvisEngine: ObservableObject {
         static let autoAccept = "jarvis.autoAccept"
         static let autoOnImport = "jarvis.autoOnImport"
         static let maxPerRun = "jarvis.maxPerRun"
+        static let useRecords = "jarvis.useRecords"
+        static let autoAlways = "jarvis.autoAlways"
+    }
+
+    struct WTMatch {
+        let profile: WTPerson
+        let confidence: Int
+        let reasons: [String]
     }
 
     struct WDMatch {
@@ -29,10 +40,20 @@ final class JarvisEngine: ObservableObject {
     private var task: Task<Void, Never>?
     private var queue: [UUID] = []
     private let wd = WikidataClient()
+    private let wt = WikiTreeClient()
 
     private var autoExtend: Bool { UserDefaults.standard.object(forKey: Keys.autoExtend) as? Bool ?? true }
     private var autoAccept: Int { Int(UserDefaults.standard.object(forKey: Keys.autoAccept) as? Double ?? 85) }
     private var maxPerRun: Int { Int(UserDefaults.standard.object(forKey: Keys.maxPerRun) as? Double ?? 300) }
+    private var useRecords: Bool { UserDefaults.standard.object(forKey: Keys.useRecords) as? Bool ?? true }
+    var autoAlways: Bool { UserDefaults.standard.object(forKey: Keys.autoAlways) as? Bool ?? true }
+
+    /// Called when the app opens: researches anyone not researched in the last week.
+    func autoStartIfNeeded(store: TreeStore) {
+        guard autoAlways, !isRunning, !store.data.people.isEmpty else { return }
+        if store.researchOrder(skipRecent: true).isEmpty { return }
+        start(store: store)
+    }
 
     func start(store: TreeStore, focus: [UUID]? = nil) {
         if isRunning {
@@ -59,7 +80,11 @@ final class JarvisEngine: ObservableObject {
 
     func accept(_ finding: ResearchFinding, store: TreeStore) {
         store.setFindingStatus(finding.id, .accepted)
-        if let q = finding.wikidataID {
+        if finding.kind == .recordMatch, let key = finding.externalKey {
+            store.applyWikiTree(key: key, to: finding.personID)
+            say("✅ You confirmed the WikiTree record for \(store.person(finding.personID)?.fullName ?? "a person"). Researching their family…")
+            start(store: store, focus: [finding.personID])
+        } else if let q = finding.wikidataID {
             let desc = finding.detail.components(separatedBy: "\n").first
             store.applyWikidata(id: q, description: desc, to: finding.personID)
             say("✅ You confirmed \(store.person(finding.personID)?.fullName ?? "a match"). Extending that line…")
@@ -81,17 +106,59 @@ final class JarvisEngine: ObservableObject {
             if done.contains(id) { continue }
             done.insert(id)
             guard let person = store.person(id) else { continue }
-            if !focused && person.wikidataID == nil && person.birthYear == nil && person.deathYear == nil { continue }
             if person.surname.count < 2 || person.givenName.isEmpty { continue }
+            let living = store.isLikelyLiving(id)
+            if !focused && living && person.wikidataID == nil { continue }
 
             processedThisRun += 1
             progress = Double(processedThisRun) / Double(max(1, min(limit, processedThisRun + queue.count)))
             status = "Researching \(person.fullName)…"
             do {
-                var newIDs: [UUID] = []
-                if let qid = person.wikidataID {
-                    if autoExtend { newIDs = try await expand(personID: id, qid: qid, store: store) }
-                } else if let match = try await findMatch(for: person, store: store), match.confidence >= 60 {
+                var front: [UUID] = []
+                var back: [UUID] = []
+
+                // 1. Genealogy records for anyone (never for living people).
+                if useRecords && !living {
+                    if let key = store.person(id)?.wikiTreeID {
+                        if autoExtend {
+                            let r = try await expandWikiTree(personID: id, key: key, store: store)
+                            front += r.parents
+                            back += r.children
+                        }
+                    } else if let match = try await findWikiTreeMatch(for: person, store: store), match.confidence >= 60 {
+                        var finding = ResearchFinding(
+                            personID: id,
+                            kind: .recordMatch,
+                            title: "\(person.fullName) ↔ WikiTree \(match.profile.key)",
+                            detail: [
+                                [match.profile.displayName, match.profile.birthDate.map { "b. " + $0 }, match.profile.birthLocation, match.profile.deathDate.map { "d. " + $0 }]
+                                    .compactMap { $0 }.joined(separator: " · "),
+                                match.reasons.joined(separator: " · "),
+                            ].joined(separator: "\n"),
+                            confidence: match.confidence,
+                            url: match.profile.url.absoluteString,
+                            externalKey: match.profile.key
+                        )
+                        if match.confidence >= max(autoAccept, 90) {
+                            finding.status = .accepted
+                            store.applyWikiTree(key: match.profile.key, to: id)
+                            say("📜 Found records for \(person.fullName) on WikiTree (\(match.confidence)%)")
+                            if autoExtend {
+                                let r = try await expandWikiTree(personID: id, key: match.profile.key, store: store)
+                                front += r.parents
+                                back += r.children
+                            }
+                        } else {
+                            say("🔎 Possible record: \(person.fullName) ↔ \(match.profile.key) (\(match.confidence)%) — review in Findings")
+                        }
+                        store.addFinding(finding)
+                    }
+                }
+
+                // 2. Famous / notable people (Wikidata).
+                if let qid = store.person(id)?.wikidataID {
+                    if autoExtend { front += try await expand(personID: id, qid: qid, store: store) }
+                } else if let current = store.person(id), let match = try await findMatch(for: current, store: store), match.confidence >= 60 {
                     var finding = ResearchFinding(
                         personID: id,
                         kind: .famousMatch,
@@ -106,13 +173,15 @@ final class JarvisEngine: ObservableObject {
                         store.applyWikidata(id: match.entity.id, description: match.entity.description, to: id)
                         discoveredThisRun += 1
                         say("⭐️ \(person.fullName) is \(match.entity.label) — \(match.entity.description ?? "") (\(match.confidence)%)")
-                        if autoExtend { newIDs = try await expand(personID: id, qid: match.entity.id, store: store) }
+                        if autoExtend { front += try await expand(personID: id, qid: match.entity.id, store: store) }
                     } else {
-                        say("🔎 Possible match: \(person.fullName) ↔ \(match.entity.label) (\(match.confidence)%) — review in Findings")
+                        say("🔎 Possible famous match: \(person.fullName) ↔ \(match.entity.label) (\(match.confidence)%) — review in Findings")
                     }
                     store.addFinding(finding)
                 }
-                if !newIDs.isEmpty { queue.insert(contentsOf: newIDs, at: 0) }
+
+                if !front.isEmpty { queue.insert(contentsOf: front, at: 0) }
+                if !back.isEmpty { queue.append(contentsOf: back) }
                 store.markResearched(id)
             } catch {
                 if Task.isCancelled { break }
@@ -125,6 +194,98 @@ final class JarvisEngine: ObservableObject {
             ? "Stopped."
             : "Done — researched \(processedThisRun) people, \(discoveredThisRun) new famous connections."
         say("🤖 " + status)
+    }
+
+    // MARK: - Genealogy records (WikiTree)
+
+    private func findWikiTreeMatch(for person: Person, store: TreeStore) async throws -> WTMatch? {
+        let first = TreeMerger.firstGiven(person)
+        guard !first.isEmpty else { return nil }
+        let firstName = person.givenName.split(separator: " ").first.map(String.init) ?? person.givenName
+        let candidates = try await wt.search(firstName: firstName, lastName: person.surname,
+                                             birthYear: person.birthYear, deathYear: person.deathYear)
+            .filter { !$0.isLiving }
+        var scored: [WTMatch] = []
+        for c in candidates {
+            let r = TreeMerger.score(person, c.asPerson(), people: store.data.people, otherPeople: [:])
+            if r.score >= 55 { scored.append(WTMatch(profile: c, confidence: r.score, reasons: r.reasons)) }
+        }
+        scored.sort { $0.confidence > $1.confidence }
+        guard var best = scored.first else { return nil }
+        // Ambiguity penalty: two equally good profiles means we can't be sure.
+        if scored.count > 1, scored[1].confidence >= best.confidence - 3 {
+            best = WTMatch(profile: best.profile, confidence: best.confidence - 15, reasons: best.reasons + ["Several similar profiles"])
+        }
+        // Verify parents' names against the tree.
+        let father = store.person(person.fatherID)
+        let mother = store.person(person.motherID)
+        if father != nil || mother != nil {
+            let rel = try await wt.relatives(of: best.profile.key)
+            var bonus = 0
+            var reasons = best.reasons
+            for (treeParent, label) in [(father, "Father"), (mother, "Mother")] {
+                guard let tp = treeParent else { continue }
+                let given = TreeMerger.firstGiven(tp)
+                guard !given.isEmpty, !rel.parents.isEmpty else { continue }
+                if rel.parents.contains(where: { TreeMerger.firstGiven($0.asPerson()) == given }) {
+                    bonus += 10
+                    reasons.append("\(label) matches")
+                } else {
+                    bonus -= 10
+                }
+            }
+            best = WTMatch(profile: best.profile, confidence: max(0, min(99, best.confidence + bonus)), reasons: reasons)
+        }
+        return best
+    }
+
+    /// Pulls a matched person's documented ancestors (3 generations), spouses and children from WikiTree.
+    private func expandWikiTree(personID: UUID, key: String, store: TreeStore) async throws -> (parents: [UUID], children: [UUID]) {
+        let anchorName = store.person(personID)?.fullName ?? "this person"
+        var parents: [UUID] = []
+        var children: [UUID] = []
+
+        let ancestors = try await wt.ancestors(of: key, depth: 3)
+        var byID: [Int: WTPerson] = [:]
+        for a in ancestors { byID[a.id] = a }
+        var treeID: [Int: UUID] = [:]
+        if let root = ancestors.first(where: { $0.key == key }) { treeID[root.id] = personID }
+        var progressMade = true
+        while progressMade {
+            progressMade = false
+            for (wtID, uuid) in treeID {
+                guard let node = byID[wtID] else { continue }
+                let specs: [(Int?, TreeStore.WikidataRole)] = [(node.father, .father), (node.mother, .mother)]
+                for (pid, role) in specs {
+                    guard let pid, treeID[pid] == nil, let parent = byID[pid], !parent.isLiving else { continue }
+                    guard let result = store.linkExternalRelative(parent.asPerson(), role: role, of: uuid, isSameRecord: { $0.wikiTreeID == parent.key }) else { continue }
+                    treeID[pid] = result.id
+                    parents.append(result.id)
+                    progressMade = true
+                    if result.created {
+                        discoveredThisRun += 1
+                        say("🌳 Added \(parent.displayName) (\(parent.birthDate ?? "?")) — \(store.relationshipLabel(to: result.id) ?? "new ancestor")")
+                    }
+                }
+            }
+        }
+
+        let rel = try await wt.relatives(of: key)
+        for s in rel.spouses where !s.isLiving {
+            if let r = store.linkExternalRelative(s.asPerson(), role: .spouse, of: personID, isSameRecord: { $0.wikiTreeID == s.key }), r.created {
+                discoveredThisRun += 1
+                say("💍 Added \(s.displayName) as spouse of \(anchorName)")
+            }
+        }
+        for c in rel.children where !c.isLiving {
+            guard let r = store.linkExternalRelative(c.asPerson(), role: .child, of: personID, isSameRecord: { $0.wikiTreeID == c.key }) else { continue }
+            children.append(r.id)
+            if r.created {
+                discoveredThisRun += 1
+                say("👶 Added \(c.displayName) as child of \(anchorName)")
+            }
+        }
+        return (parents, children)
     }
 
     // MARK: - Matching

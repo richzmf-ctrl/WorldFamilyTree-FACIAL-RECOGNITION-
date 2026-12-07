@@ -35,6 +35,7 @@ struct Person: Identifiable, Codable, Hashable {
     var sourceTree: String = "My Tree"
     var gedcomID: String?
     var wikidataID: String?
+    var wikiTreeID: String?
     var isFamous: Bool = false
     var famousDescription: String?
     var lastResearched: Date?
@@ -93,6 +94,8 @@ struct FaceSample: Identifiable, Codable, Hashable {
     var featurePrint: Data?
     var revision: Int
     var createdAt: Date = Date()
+    /// face_recognition 128-d encoding (Float32 x 128).
+    var encoding: Data?
 }
 
 struct DNAMatch: Identifiable, Codable, Hashable {
@@ -109,6 +112,7 @@ struct DNAMatch: Identifiable, Codable, Hashable {
 }
 
 enum FindingKind: String, Codable {
+    case recordMatch
     case famousMatch
     case famousRelative
     case treeMerge
@@ -131,6 +135,8 @@ struct ResearchFinding: Identifiable, Codable, Hashable {
     var url: String?
     var status: FindingStatus = .new
     var date: Date = Date()
+    /// WikiTree profile key for record matches.
+    var externalKey: String?
 }
 
 struct TreeData: Codable {

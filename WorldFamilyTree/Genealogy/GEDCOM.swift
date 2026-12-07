@@ -117,6 +117,8 @@ enum GEDCOM {
                             p.mtDNAHaplogroup = l.value
                         case "_WIKIDATA":
                             p.wikidataID = l.value
+                        case "_WIKITREE", "WIKITREE":
+                            p.wikiTreeID = l.value
                         case "_FAMOUS":
                             p.isFamous = true
                             if !l.value.isEmpty { p.famousDescription = l.value }
@@ -268,6 +270,7 @@ enum GEDCOM {
             if let y = p.yDNAHaplogroup, !y.isEmpty { out.append("1 _YDNA \(y)") }
             if let m = p.mtDNAHaplogroup, !m.isEmpty { out.append("1 _MTDNA \(m)") }
             if let w = p.wikidataID { out.append("1 _WIKIDATA \(w)") }
+            if let w = p.wikiTreeID { out.append("1 _WIKITREE \(w)") }
             if p.isFamous { out.append("1 _FAMOUS \(p.famousDescription ?? "")") }
             if !p.notes.isEmpty { out.append(contentsOf: noteLines("NOTE", p.notes, level: 1)) }
             for fx in famsOf[p.id] ?? [] { out.append("1 FAMS \(fx)") }

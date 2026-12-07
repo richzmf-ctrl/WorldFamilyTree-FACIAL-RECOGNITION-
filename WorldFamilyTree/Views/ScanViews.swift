@@ -47,7 +47,7 @@ struct FaceScanView: View {
                 } header: {
                     Text("Find relatives in photos")
                 } footer: {
-                    Text("Every face is detected on your device. Faces are matched against relatives you've tagged in your tree (\(store.taggedPeopleCount) so far) — tag a face once and the app recognizes that relative in future photos, videos and the live camera. Nothing is uploaded.")
+                    Text("Engine: \(FaceEngine.engineName). Every face is detected and encoded on your device, then compared with relatives you've tagged in your tree (\(store.taggedPeopleCount) so far). A distance ≤ 0.6 means the same person. Tag a face once and that relative is recognized in future photos, videos and the live camera. Nothing is uploaded.")
                 }
 
                 if processing {
@@ -77,6 +77,7 @@ struct FaceScanView: View {
                 }
             }
             .navigationTitle("Face Scan")
+            .onAppear { store.upgradeFaceEncodings() }
             .onChange(of: pickerItem) { item in
                 guard let item else { return }
                 Task { await load(item) }
@@ -178,6 +179,11 @@ struct FaceResultRow: View {
                         Text(p.fullName).font(.headline)
                     }
                     ConfidenceBar(value: m.confidence)
+                    if let d = m.distance {
+                        Text(String(format: "face distance %.2f · %@", d, d <= FaceEngine.tolerance ? "match" : "no match"))
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
                     if let rel = store.relationshipLabel(to: p.id) {
                         Text(rel).font(.caption).foregroundColor(.accentColor)
                     }
@@ -260,7 +266,7 @@ struct TagFaceView: View {
     }
 
     private func tag(_ personID: UUID) {
-        store.addFace(personID: personID, image: face.crop, featurePrint: face.featurePrint, revision: face.revision)
+        store.addFace(personID: personID, image: face.crop, featurePrint: face.featurePrint, revision: face.revision, encoding: face.encoding)
         onTagged(personID)
         if research { jarvis.start(store: store, focus: [personID]) }
         dismiss()

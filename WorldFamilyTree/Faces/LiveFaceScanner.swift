@@ -72,7 +72,11 @@ final class LiveFaceScanner: NSObject, ObservableObject, AVCaptureVideoDataOutpu
         let handler = VNImageRequestHandler(ciImage: image, options: [:])
         try? handler.perform([request])
         var results: [LiveFace] = []
-        for obs in request.results ?? [] {
+        let faceObservations = request.results ?? []
+        let useEncodings = FaceEngine.usesFaceRecognition && known.contains { $0.encoding != nil }
+        var frameCG: CGImage?
+        if useEncodings && !faceObservations.isEmpty { frameCG = ciContext.createCGImage(image, from: extent) }
+        for obs in faceObservations {
             let bb = obs.boundingBox
             var rect = CGRect(x: extent.minX + bb.minX * extent.width,
                               y: extent.minY + bb.minY * extent.height,
@@ -80,7 +84,13 @@ final class LiveFaceScanner: NSObject, ObservableObject, AVCaptureVideoDataOutpu
                               height: bb.height * extent.height)
             rect = rect.insetBy(dx: -rect.width * 0.25, dy: -rect.height * 0.25).intersection(extent)
             var match: FaceMatch?
-            if !known.isEmpty, let cg = ciContext.createCGImage(image, from: rect) {
+            if useEncodings, let frame = frameCG {
+                let faceRect = CGRect(x: bb.minX * extent.width, y: (1 - bb.maxY) * extent.height,
+                                      width: bb.width * extent.width, height: bb.height * extent.height)
+                if let enc = FaceEngine.encoding(for: frame, faceRect: faceRect) {
+                    match = FaceEngine.bestMatch(encoding: enc, known: known)
+                }
+            } else if !known.isEmpty, let cg = ciContext.createCGImage(image, from: rect) {
                 let fp = FaceEngine.featurePrintObservation(for: cg)
                 if let o = fp.observation { match = FaceEngine.bestMatch(o, revision: fp.revision, known: known) }
             }

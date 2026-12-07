@@ -18,6 +18,7 @@ struct ContentView: View {
     @EnvironmentObject var store: TreeStore
     @EnvironmentObject var jarvis: JarvisEngine
     @State private var tab = 0
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView(selection: $tab) {
@@ -36,6 +37,10 @@ struct ContentView: View {
             MoreView()
                 .tabItem { Label("More", systemImage: "ellipsis.circle") }
                 .tag(4)
+        }
+        .onAppear { jarvis.autoStartIfNeeded(store: store) }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { jarvis.autoStartIfNeeded(store: store) }
         }
         .onOpenURL { url in
             store.prepareImport(from: url)

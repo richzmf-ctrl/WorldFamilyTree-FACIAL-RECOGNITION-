@@ -1,0 +1,1 @@
+#import "WFTFaceRecognizer.h"

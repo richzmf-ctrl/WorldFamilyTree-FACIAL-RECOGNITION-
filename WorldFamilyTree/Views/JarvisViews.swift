@@ -7,6 +7,8 @@ struct JarvisView: View {
     @AppStorage(JarvisEngine.Keys.autoOnImport) private var autoOnImport = true
     @AppStorage(JarvisEngine.Keys.autoAccept) private var autoAccept = 85.0
     @AppStorage(JarvisEngine.Keys.maxPerRun) private var maxPerRun = 300.0
+    @AppStorage(JarvisEngine.Keys.useRecords) private var useRecords = true
+    @AppStorage(JarvisEngine.Keys.autoAlways) private var autoAlways = true
     @State private var showImporter = false
 
     private var pending: [ResearchFinding] {
@@ -44,7 +46,7 @@ struct JarvisView: View {
                     }
                     .padding(.vertical, 6)
                 } footer: {
-                    Text("Jarvis walks your ancestors, matches them against public Wikidata records of notable people, then pulls in their documented parents and children, merges duplicates, and keeps climbing each famous line. Keep the app open while it works.")
+                    Text("Jarvis researches everyone in your tree automatically — not just famous people. It matches each ancestor to public genealogy records (WikiTree, 30M+ ordinary people) and pulls in their documented parents, grandparents, spouses and children, checks Wikidata for famous connections, merges duplicates, then keeps researching every new person it adds. Living people are never searched. Keep the app open while it works.")
                 }
 
                 Section {
@@ -76,8 +78,10 @@ struct JarvisView: View {
                 }
 
                 Section("Settings") {
+                    Toggle("Research automatically whenever the app is open", isOn: $autoAlways)
                     Toggle("Research automatically after GEDCOM import", isOn: $autoOnImport)
-                    Toggle("Grow my tree from Wikidata (parents & children of matches)", isOn: $autoExtend)
+                    Toggle("Search genealogy records for everyone (WikiTree)", isOn: $useRecords)
+                    Toggle("Grow my tree from matches (parents, spouses & children)", isOn: $autoExtend)
                     VStack(alignment: .leading) {
                         Text("Auto-confirm matches at ≥ \(Int(autoAccept))% confidence")
                         Slider(value: $autoAccept, in: 70...99, step: 1)
@@ -172,6 +176,7 @@ struct FindingRow: View {
 
     private var icon: String {
         switch finding.kind {
+        case .recordMatch: return "doc.text.magnifyingglass"
         case .famousMatch: return "star.circle"
         case .famousRelative: return "crown"
         case .treeMerge: return "arrow.triangle.merge"

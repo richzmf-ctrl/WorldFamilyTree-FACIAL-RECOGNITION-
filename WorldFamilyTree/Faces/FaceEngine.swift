@@ -7,22 +7,71 @@ struct DetectedFace: Identifiable {
     let crop: UIImage
     let featurePrint: Data?
     let revision: Int
+    /// 128-d face_recognition (dlib ResNet) encoding as Float32 data.
+    var encoding: Data?
     var match: FaceMatch?
 }
 
 struct FaceMatch: Equatable {
     let personID: UUID
     let confidence: Int
+    /// face_recognition distance (nil when the Vision fallback was used).
+    var distance: Float? = nil
 }
 
 struct KnownFace {
     let personID: UUID
-    let observation: VNFeaturePrintObservation
+    let observation: VNFeaturePrintObservation?
     let revision: Int
+    let encoding: Data?
 }
 
-/// On-device face detection (Apple Vision) and matching against faces you have tagged in your own tree.
+/// On-device face detection (Apple Vision) + face_recognition encodings (dlib ResNet, same models as
+/// ageitgey/face_recognition), matched against faces you have tagged in your own tree.
 enum FaceEngine {
+    /// face_recognition's default tolerance.
+    static let tolerance: Float = 0.6
+
+    static var recognizer: WFTFaceRecognizer { WFTFaceRecognizer.shared }
+    static var usesFaceRecognition: Bool { recognizer.isAvailable }
+
+    static var engineName: String {
+        usesFaceRecognition ? "face_recognition (dlib ResNet, 99.38% LFW)" : "Apple Vision (fallback)"
+    }
+
+    /// Maps a face_recognition distance to a percentage: 0.6 (the match threshold) ≈ 55%.
+    static func confidence(forDistance d: Float) -> Int {
+        let v: Float
+        if d <= tolerance {
+            v = 100 - (d / tolerance) * 45
+        } else {
+            v = max(0, 55 - (d - tolerance) / 0.4 * 55)
+        }
+        return Int(v.rounded())
+    }
+
+    static func encoding(for cg: CGImage, faceRect: CGRect, jitters: Int = 1) -> Data? {
+        guard usesFaceRecognition else { return nil }
+        return recognizer.encoding(image: cg, faceRect: faceRect, jitters: jitters)
+    }
+
+    /// Re-encodes a previously saved face crop (used to upgrade older tagged faces).
+    static func encoding(forCrop image: UIImage) -> Data? {
+        let img = upright(image, maxDimension: 1200)
+        guard let cg = img.cgImage else { return nil }
+        let request = VNDetectFaceRectanglesRequest()
+        try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([request])
+        let w = CGFloat(cg.width), h = CGFloat(cg.height)
+        let rect: CGRect
+        if let bb = request.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width })?.boundingBox {
+            rect = CGRect(x: bb.minX * w, y: (1 - bb.maxY) * h, width: bb.width * w, height: bb.height * h)
+        } else {
+            // Saved crops are the face box padded by 25% on each side.
+            rect = CGRect(x: w / 6, y: h / 6, width: w * 2 / 3, height: h * 2 / 3)
+        }
+        return encoding(for: cg, faceRect: rect, jitters: 2)
+    }
+
     static func upright(_ image: UIImage, maxDimension: CGFloat = 2000) -> UIImage {
         let size = image.size
         guard size.width > 0, size.height > 0 else { return image }
@@ -47,11 +96,12 @@ enum FaceEngine {
         var faces: [DetectedFace] = []
         for obs in observations {
             let bb = obs.boundingBox
-            var rect = CGRect(x: bb.minX * w, y: (1 - bb.maxY) * h, width: bb.width * w, height: bb.height * h)
-            rect = rect.insetBy(dx: -rect.width * 0.25, dy: -rect.height * 0.25).intersection(bounds).integral
+            let faceRect = CGRect(x: bb.minX * w, y: (1 - bb.maxY) * h, width: bb.width * w, height: bb.height * h)
+            let rect = faceRect.insetBy(dx: -faceRect.width * 0.25, dy: -faceRect.height * 0.25).intersection(bounds).integral
             guard rect.width > 24, rect.height > 24, let cropCG = cg.cropping(to: rect) else { continue }
             let fp = featurePrintData(for: cropCG)
-            faces.append(DetectedFace(crop: UIImage(cgImage: cropCG), featurePrint: fp.data, revision: fp.revision))
+            let enc = encoding(for: cg, faceRect: faceRect)
+            faces.append(DetectedFace(crop: UIImage(cgImage: cropCG), featurePrint: fp.data, revision: fp.revision, encoding: enc))
         }
         return faces
     }
@@ -89,15 +139,28 @@ enum FaceEngine {
 
     static func prepare(_ samples: [FaceSample]) -> [KnownFace] {
         samples.compactMap { s in
-            guard let d = s.featurePrint, let o = observation(d) else { return nil }
-            return KnownFace(personID: s.personID, observation: o, revision: s.revision)
+            let o = s.featurePrint.flatMap { observation($0) }
+            guard o != nil || s.encoding != nil else { return nil }
+            return KnownFace(personID: s.personID, observation: o, revision: s.revision, encoding: s.encoding)
         }
+    }
+
+    /// face_recognition.compare_faces / face_distance: the closest tagged relative.
+    static func bestMatch(encoding: Data, known: [KnownFace]) -> FaceMatch? {
+        var best: [UUID: Float] = [:]
+        for k in known {
+            guard let e = k.encoding else { continue }
+            let d = WFTFaceRecognizer.distance(between: encoding, and: e)
+            best[k.personID] = min(best[k.personID] ?? .infinity, d)
+        }
+        guard let top = best.min(by: { $0.value < $1.value }), top.value.isFinite else { return nil }
+        return FaceMatch(personID: top.key, confidence: confidence(forDistance: top.value), distance: top.value)
     }
 
     static func bestMatch(_ obs: VNFeaturePrintObservation, revision: Int, known: [KnownFace]) -> FaceMatch? {
         var best: [UUID: Double] = [:]
         for k in known where k.revision == revision {
-            guard let sim = similarity(obs, k.observation, revision: revision) else { continue }
+            guard let ko = k.observation, let sim = similarity(obs, ko, revision: revision) else { continue }
             best[k.personID] = max(best[k.personID] ?? 0, sim)
         }
         guard let top = best.max(by: { $0.value < $1.value }) else { return nil }
@@ -105,6 +168,9 @@ enum FaceEngine {
     }
 
     static func bestMatch(_ face: DetectedFace, known: [KnownFace]) -> FaceMatch? {
+        if let enc = face.encoding, known.contains(where: { $0.encoding != nil }) {
+            return bestMatch(encoding: enc, known: known)
+        }
         guard let d = face.featurePrint, let o = observation(d) else { return nil }
         return bestMatch(o, revision: face.revision, known: known)
     }
@@ -135,7 +201,12 @@ enum FaceEngine {
             for f in detectFaces(in: frame) {
                 let obs = f.featurePrint.flatMap { observation($0) }
                 var duplicate = false
-                if let obs {
+                if let enc = f.encoding {
+                    duplicate = unique.contains { u in
+                        guard let ue = u.face.encoding else { return false }
+                        return WFTFaceRecognizer.distance(between: enc, and: ue) <= tolerance
+                    }
+                } else if let obs {
                     for u in unique {
                         guard let uo = u.obs, let sim = similarity(obs, uo, revision: f.revision) else { continue }
                         if sim > 0.72 { duplicate = true; break }

@@ -155,6 +155,7 @@ enum TreeMerger {
                 if ex.yDNAHaplogroup == nil { ex.yDNAHaplogroup = r.yDNAHaplogroup }
                 if ex.mtDNAHaplogroup == nil { ex.mtDNAHaplogroup = r.mtDNAHaplogroup }
                 if ex.wikidataID == nil { ex.wikidataID = r.wikidataID }
+                if ex.wikiTreeID == nil { ex.wikiTreeID = r.wikiTreeID }
                 if r.isFamous { ex.isFamous = true; ex.famousDescription = ex.famousDescription ?? r.famousDescription }
                 if !r.notes.isEmpty && !ex.notes.contains(r.notes) {
                     ex.notes += (ex.notes.isEmpty ? "" : "\n\n") + "From \(r.sourceTree):\n" + r.notes

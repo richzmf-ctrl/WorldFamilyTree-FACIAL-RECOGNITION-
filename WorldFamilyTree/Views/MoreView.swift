@@ -31,7 +31,7 @@ struct MoreView: View {
                     .disabled(store.data.people.isEmpty)
                 }
                 Section("Privacy") {
-                    Text("Your tree, photos and face data stay on this iPhone. Faces are only matched against relatives you tag yourself. Jarvis sends names and years of people in your tree to the public Wikidata API to look for documented, notable people.")
+                    Text("Your tree, photos and face data stay on this iPhone. Faces are only matched against relatives you tag yourself. Face recognition (dlib face_recognition models) runs entirely on the device. Jarvis sends names, years and places of deceased people in your tree to the public WikiTree and Wikidata APIs to find their records; people who may be living are never searched.")
                         .font(.callout)
                         .foregroundColor(.secondary)
                 }
