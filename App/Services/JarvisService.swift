@@ -166,6 +166,19 @@ enum JarvisBrain {
                 return Response(text: "Already connected: \(p.fullName) is your \(r.label). Common ancestor(s): \(r.commonAncestorIDs.compactMap { tree.persons[$0]?.fullName }.joined(separator: " & ")).")
             }
             return Response(text: "Searching for the common ancestor between you and \(p.fullName). I'll climb both family lines through public records of deceased ancestors, bit by bit, and show you the evidence before anything is merged.", connectPersonID: p.id, openConnect: true)
+        case .useWebPage(let name):
+            guard let page = model.lastWebPage else {
+                return Response(text: "I haven't seen a page yet. In JARVIS ▸ Connect, tap \"Search the web\" next to the person, find them, and tell me again. If you found them in Safari, copy the link and tap \"Paste link\" there.", openConnect: true)
+            }
+            guard let run = model.connectionRun else {
+                return Response(text: "Start connection research with your relative first (JARVIS ▸ Connect). Then I can use \(page.site) as evidence for whoever I got stuck on.", openConnect: true)
+            }
+            if run.isRunning { return Response(text: "I'm still researching – give me a moment, then tell me again.", openConnect: true) }
+            var personID = run.stuck.first
+            if let name, let p = JarvisParser.resolvePerson(name, in: run.tree) { personID = p.id }
+            model.webEvidenceRequest = WebEvidenceRequest(page: page, personID: personID)
+            let who = personID.flatMap { run.tree.persons[$0]?.fullName } ?? "the person"
+            return Response(text: "Reading \(page.site) – \"\(page.title)\". Here's what I found about \(who). Check it and approve it if it's right.", openConnect: true)
         case .checkIn(let name):
             guard let p = JarvisParser.resolvePerson(name, in: tree) else { return Response(text: "I couldn't find \(name) in your tree.") }
             return Response(text: "Open Safety Center to record a check-in that \(p.fullName) shared with you. I never determine anyone's location myself.", openApp: .safetyCenter)

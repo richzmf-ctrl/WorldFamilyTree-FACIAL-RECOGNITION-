@@ -13,6 +13,8 @@ public enum JarvisIntent: Equatable, Sendable {
     case refresh
     case checkIn(name: String)
     case connect(name: String)
+    /// "It's on the website I was on" – use the page the owner was just looking at as evidence.
+    case useWebPage(name: String?)
     case simulation(on: Bool)
     case help
     case search(String)
@@ -74,6 +76,7 @@ public enum JarvisParser {
         guard !lower.isEmpty else { return .help }
 
         if lower == "help" || lower.contains("what can you do") { return .help }
+        if let intent = webPageIntent(lower, text) { return intent }
         if lower.contains("duplicate") { return .findDuplicates }
         if lower.contains("conflict") || lower.contains("inconsisten") { return .findConflicts }
         if lower.contains("famous") || lower.contains("royal") || lower.contains("celebrit") { return .famousLeads }
@@ -117,6 +120,33 @@ public enum JarvisParser {
         return nil
     }
 
+    static func webPageIntent(_ lower: String, _ text: String) -> JarvisIntent? {
+        guard firstCapture("\\b(website|web site|webpage|web page|site|page|link|record)\\b", in: lower) != nil else { return nil }
+        let cues = ["i was on", "i was looking at", "i was just on", "i was reading", "i'm on", "i am on", "i'm looking at", "i found", "found him",
+                    "found her", "found them", "found it", "use this", "use that", "use the", " is on the", " was on the", " is on that", " was on that",
+                    "on this page", "on that page", "on this site", "on that site", "on this website", "on that website", "it's on", "its on", "it is on",
+                    "he's on", "she's on", "they're on", "check the page", "check this page", "check that page", "read this page", "read the page"]
+        guard cues.contains(where: { lower.contains($0) }) else { return nil }
+        let pronouns: Set<String> = ["it", "its", "it's", "he", "she", "they", "him", "her", "them", "he's", "she's", "they're", "this", "that",
+                                     "everything", "the person", "this person", "that person", "the record", "i", "we", "my relative"]
+        for pattern in ["use (?:this|that|the) (?:page|website|site|web page|webpage|link|record) (?:for|about) (.+)$",
+                        "(?:i )?found (.+?) on (?:the|that|this|a) ", "^(?:i think |yes |ok |okay )?(.+?) (?:is|was|are|were) on (?:the|that|this|a) ",
+                        " for (.+)$"] {
+            if let name = firstCapture(pattern, in: lower)?.trimmingCharacters(in: .whitespaces), !name.isEmpty, !pronouns.contains(name),
+               name.split(separator: " ").count <= 5 {
+                return .useWebPage(name: original(name, in: text))
+            }
+        }
+        return .useWebPage(name: nil)
+    }
+
+    static func firstCapture(_ pattern: String, in s: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
+        guard let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)), m.numberOfRanges > 1,
+              let r = Range(m.range(at: 1), in: s) else { return nil }
+        return String(s[r])
+    }
+
     static func captures(_ pattern: String, in s: String) -> [String]? {
         guard let re = try? NSRegularExpression(pattern: "^" + pattern + "$") else { return nil }
         let range = NSRange(s.startIndex..., in: s)
@@ -148,6 +178,7 @@ public enum JarvisParser {
     • "Research Mary Smith" – plan and run genealogy research
     • "How is Mary Smith related to John Smith?"
     • "How am I related to Jane Doe?" – research both family lines until they meet
+    • "It's on the website I was on" – use the page you found as evidence (you approve it)
     • "Find duplicates" / "Find conflicts"
     • "Famous relatives" – research leads (never claimed connections)
     • "Open satellites" / "Open GPS"

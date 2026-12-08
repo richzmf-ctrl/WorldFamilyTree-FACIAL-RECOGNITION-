@@ -12,6 +12,13 @@ final class ConnectionRun: ObservableObject {
     @Published var proposedPeople = 0
     @Published var lookups = 0
     @Published var committed = false
+    /// People JARVIS couldn't resolve by itself, with the reason and any near-miss candidates.
+    @Published var stuck: [UUID] = []
+    @Published var stuckReasons: [UUID: String] = [:]
+    @Published var nearMisses: [UUID: [ScoredProfile]] = [:]
+    /// Snapshot of the research tree, safe to read from views while idle.
+    @Published var tree = FamilyTree()
+    @Published var lastBudget = 30
     private(set) var search: ConnectionSearch
     private var task: Task<Void, Never>?
 
@@ -20,22 +27,52 @@ final class ConnectionRun: ObservableObject {
         let source = WikiTreeSource { url in try await HTTP.get(url).0 }
         search = ConnectionSearch(tree: model.tree, ownerID: model.owner?.id ?? relativeID, relativeID: relativeID, source: source,
                                   options: .init(maxGenerations: maxGenerations))
+        tree = model.tree
     }
 
     func start(lookups budget: Int) {
         guard !isRunning else { return }
         isRunning = true
+        lastBudget = budget
         let search = self.search
         task = Task {
             let r = await search.run(maxLookups: budget) { line in
                 Task { @MainActor [weak self] in self?.log.append(line) }
             }
             self.result = r
-            self.questions = search.questions
-            self.proposedPeople = search.newPersonIDs.count
-            self.lookups = search.lookups
             self.isRunning = false
+            self.refresh()
         }
+    }
+
+    private func refresh() {
+        questions = search.questions
+        proposedPeople = search.newPersonIDs.count
+        lookups = search.lookups
+        stuck = search.stuckPersonIDs
+        stuckReasons = search.stuckReasons
+        nearMisses = search.nearMisses
+        tree = search.hypothesis
+    }
+
+    /// "This is them" on a near-miss candidate.
+    func confirm(personID: UUID, key: String) -> String {
+        guard !isRunning else { return "Still researching – try again in a moment." }
+        let msg = search.confirmCandidate(personID: personID, key: key)
+        log.append(msg)
+        refresh()
+        start(lookups: lastBudget)
+        return msg
+    }
+
+    /// The owner approved what JARVIS read from a page.
+    func apply(_ evidence: WebEvidence, to personID: UUID) -> String {
+        guard !isRunning else { return "Still researching – try again in a moment." }
+        let msg = search.applyWebEvidence(evidence, to: personID, confidence: evidence.confidence)
+        log.append(msg)
+        refresh()
+        start(lookups: lastBudget)
+        return msg
     }
 
     func stop() { task?.cancel() }
@@ -65,7 +102,7 @@ final class ConnectionRun: ObservableObject {
 struct ConnectionFinderView: View {
     @EnvironmentObject var model: AppModel
     @Binding var relativeID: UUID?
-    @State private var run: ConnectionRun?
+    private var run: ConnectionRun? { model.connectionRun }
     @State private var maxGenerations = 8
     @State private var budget = 30
     @State private var showAdd = false
@@ -81,6 +118,21 @@ struct ConnectionFinderView: View {
             .padding(.bottom, 40)
         }
         .sheet(isPresented: $showAdd) { AddSharedRelativeSheet { relativeID = $0 } }
+        .onAppear {
+            if relativeID == nil { relativeID = model.connectionRun?.relativeID }
+            if model.autoStartConnection {
+                model.autoStartConnection = false
+                startNew()
+            }
+        }
+    }
+
+    private func startNew() {
+        guard let id = relativeID, model.owner != nil, !model.settings.offlineMode else { return }
+        message = nil
+        let r = ConnectionRun(model: model, relativeID: id, maxGenerations: maxGenerations)
+        model.connectionRun = r
+        r.start(lookups: budget)
     }
 
     private var setup: some View {
@@ -106,14 +158,8 @@ struct ConnectionFinderView: View {
             }
             Stepper("Search up to \(maxGenerations) generations", value: $maxGenerations, in: 3...15)
             Stepper("Up to \(budget) record lookups per round", value: $budget, in: 10...120, step: 10)
-            Button {
-                guard let id = relativeID else { return }
-                message = nil
-                let r = ConnectionRun(model: model, relativeID: id, maxGenerations: maxGenerations)
-                run = r
-                r.start(lookups: budget)
-            } label: {
-                Label("Start connection research", systemImage: "play.fill").frame(maxWidth: .infinity)
+            Button { startNew() } label: {
+                Label(run == nil ? "Start connection research" : "Start over", systemImage: "play.fill").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .disabled(relativeID == nil || model.owner == nil || run?.isRunning == true || model.settings.offlineMode)
@@ -124,11 +170,59 @@ struct ConnectionFinderView: View {
     }
 }
 
+struct BrowseTarget: Identifiable {
+    let id = UUID()
+    let personID: UUID?
+    let url: URL?
+}
+
 struct ConnectionRunView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var run: ConnectionRun
     let budget: Int
     @Binding var message: String?
+    @State private var browsing: BrowseTarget?
+
+    private func stuckCard(_ p: Person) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: "person.fill.questionmark").foregroundStyle(EW.gold)
+                Text(p.fullName).font(.subheadline.weight(.semibold))
+                Text(p.lifespanText).font(.caption).foregroundStyle(.secondary)
+            }
+            if let reason = run.stuckReasons[p.id] { Text(reason).font(.caption2).foregroundStyle(.secondary) }
+            if let misses = run.nearMisses[p.id], !misses.isEmpty {
+                Text("Possible matches – is it one of these?").font(.caption.weight(.semibold))
+                ForEach(misses) { m in
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("\(m.profile.fullName)  \(m.profile.birthYear.map(String.init) ?? "?")–\(m.profile.deathYear.map(String.init) ?? "?")").font(.caption)
+                            if let place = m.profile.birthPlace { Text(place).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                            Text("\(Int(m.confidence * 100))% · " + (m.conflicts.first ?? m.supporting.prefix(2).joined(separator: ", "))).font(.caption2)
+                                .foregroundStyle(m.conflicts.isEmpty ? EW.cyan : EW.gold)
+                        }
+                        Spacer()
+                        if let u = m.profile.url, let url = URL(string: u) {
+                            Button { browsing = BrowseTarget(personID: p.id, url: url) } label: { Image(systemName: "safari") }.buttonStyle(.borderless)
+                        }
+                        Button("This is them") { message = run.confirm(personID: p.id, key: m.profile.key) }
+                            .font(.caption2).buttonStyle(.bordered).tint(EW.green)
+                    }
+                }
+            }
+            HStack {
+                Button { browsing = BrowseTarget(personID: p.id, url: nil) } label: { Label("Search the web", systemImage: "globe") }
+                    .buttonStyle(.bordered).font(.caption)
+                if let page = model.lastWebPage {
+                    Button { model.webEvidenceRequest = WebEvidenceRequest(page: page, personID: p.id) } label: {
+                        Label("Use the page I was on", systemImage: "doc.text.magnifyingglass")
+                    }
+                    .buttonStyle(.borderedProminent).font(.caption)
+                }
+            }
+        }
+        .ewCard()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -150,23 +244,53 @@ struct ConnectionRunView: View {
             else if !run.isRunning {
                 VStack(alignment: .leading, spacing: 6) {
                     SectionHeader(title: "Not connected yet", symbol: "magnifyingglass")
-                    ForEach(run.questions, id: \.self) { q in Label(q, systemImage: "questionmark.bubble").font(.caption) }
+                    Text("JARVIS got stuck on the people below. You can search other sites yourself and then say \"It's on the website I was on\", or confirm one of the possible matches.")
+                        .font(.caption).foregroundStyle(.secondary)
                     if let relative = model.person(run.relativeID), !relative.isOwner {
                         ShareLink(item: "Hi \(relative.givenName)! I'm working out how we're related. Could you send me your parents' and grandparents' full names (and maiden names), with birth years and places? A GEDCOM export of your tree would be even better.") {
                             Label("Ask \(relative.givenName) for more family details", systemImage: "paperplane")
                         }
                         .font(.caption)
                     }
-                    Button("Continue research (\(budget) more lookups)") { run.start(lookups: budget) }.buttonStyle(.bordered)
+                    HStack {
+                        Button("Continue research (\(budget) more lookups)") { run.start(lookups: budget) }.buttonStyle(.bordered)
+                        PasteButton(payloadType: URL.self) { urls in
+                            guard let u = urls.first else { return }
+                            Task { @MainActor in browsing = BrowseTarget(personID: run.stuck.first, url: u) }
+                        }
+                        .labelStyle(.titleAndIcon)
+                        .buttonBorderShape(.capsule)
+                    }
+                    Text("Found them in Safari? Copy the page link, then tap Paste.").font(.caption2).foregroundStyle(.secondary)
                 }
                 .ewCard()
+                ForEach(run.stuck, id: \.self) { id in
+                    if let p = run.tree.persons[id] { stuckCard(p) }
+                }
+                if !run.questions.isEmpty {
+                    DisclosureGroup("Questions to answer (\(run.questions.count))") {
+                        ForEach(run.questions, id: \.self) { q in Label(q, systemImage: "questionmark.bubble").font(.caption) }
+                    }
+                    .font(.caption)
+                    .ewCard()
+                }
             }
             if let message { Text(message).font(.caption).foregroundStyle(EW.cyan).ewCard() }
+        }
+        .sheet(item: $browsing) { target in
+            ResearchBrowserView(person: target.personID.flatMap { run.tree.persons[$0] }, startURL: target.url) { page in
+                browsing = nil
+                let pid = target.personID ?? run.stuck.first
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 650_000_000)
+                    model.webEvidenceRequest = WebEvidenceRequest(page: page, personID: pid)
+                }
+            }
         }
     }
 
     private func resultCard(_ r: ConnectionResult) -> some View {
-        let h = run.search.hypothesis
+        let h = run.tree
         let relative = h.persons[run.relativeID]
         let dna = model.tree.dnaMatches.first { $0.linkedPersonID == run.relativeID }
         return VStack(alignment: .leading, spacing: 8) {

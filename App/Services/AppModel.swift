@@ -74,6 +74,13 @@ final class AppModel: ObservableObject {
     @Published var simulationMode = false
     @Published var pendingJarvisQuery: String?
     @Published var focusedPersonID: UUID?
+    // Tree-connection research survives leaving JARVIS (e.g. to look something up in the browser).
+    @Published var connectionRun: ConnectionRun?
+    @Published var autoStartConnection = false
+    /// The last page the owner viewed in the research browser. Memory only; never stored or uploaded.
+    @Published var lastWebPage: WebPageSnapshot?
+    /// Set to open the "use this page as evidence" review.
+    @Published var webEvidenceRequest: WebEvidenceRequest?
 
     init(baseDirectory: URL? = nil, keyProvider: KeyProvider? = nil) {
         let fm = FileManager.default
@@ -398,4 +405,11 @@ final class AppModel: ObservableObject {
         let parts = GEDCOM.parseName(name)
         updateTree { $0.add(Person(givenName: parts.given, surname: parts.surname, status: .living, isOwner: true)) }
     }
+}
+
+
+struct WebEvidenceRequest: Identifiable {
+    let id = UUID()
+    let page: WebPageSnapshot
+    let personID: UUID?
 }

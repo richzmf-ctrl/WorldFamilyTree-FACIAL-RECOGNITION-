@@ -61,7 +61,7 @@ public enum EvidenceScorer {
         var conflicts: [String] = []
 
         if let g = record.givenName {
-            let s = NameMatcher.jaroWinkler(g, person.givenName)
+            let s = ([person.givenName] + [person.nickname].compactMap { $0 }).map { GivenNames.similarity(g, $0) }.max() ?? 0
             score += s * 0.25; weight += 0.25
             if s > 0.9 { supporting.append("Given name matches") } else if s < 0.7 { conflicts.append("Given name differs (\(g))") }
         }
@@ -96,8 +96,12 @@ public enum EvidenceScorer {
             let relatives = (tree.parents(of: person.id) + tree.partners(of: person.id) + tree.children(of: person.id) + tree.siblings(of: person.id)).map(\.fullName)
             if !relatives.isEmpty {
                 let hits = record.relativeNames.filter { name in relatives.contains { NameMatcher.jaroWinkler($0, name) > 0.9 } }
-                score += Double(hits.count) / Double(record.relativeNames.count) * 0.25; weight += 0.25
-                if !hits.isEmpty { supporting.append("Relatives named in record match tree: \(hits.joined(separator: ", "))") }
+                // Family members are strong, specific evidence. A record that lists none of the known relatives stays
+                // neutral, because online trees are often incomplete (especially for recent generations).
+                if !hits.isEmpty {
+                    score += 0.25; weight += 0.25   // a named family member that matches is full-strength evidence
+                    supporting.append("Relatives named in record match tree: \(hits.joined(separator: ", "))")
+                }
             }
         }
         var confidence = weight > 0 ? score / weight : 0

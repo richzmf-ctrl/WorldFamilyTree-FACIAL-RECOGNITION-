@@ -10,7 +10,6 @@ struct JarvisAppView: View {
     @State private var activeRun: ResearchRun?
     @State private var researchPersonID: UUID?
     @State private var connectPersonID: UUID?
-    @State private var autoConnect = false
 
     var body: some View {
         AppScaffold(app: .jarvis) {
@@ -31,7 +30,13 @@ struct JarvisAppView: View {
                 }
             }
         }
+        .sheet(item: $model.webEvidenceRequest) { req in
+            if let run = model.connectionRun {
+                WebEvidenceReviewSheet(run: run, page: req.page, initialPersonID: req.personID)
+            }
+        }
         .onAppear {
+            if model.webEvidenceRequest != nil { tab = 3 }
             if let q = model.pendingJarvisQuery {
                 model.pendingJarvisQuery = nil
                 send(q)
@@ -102,7 +107,10 @@ struct JarvisAppView: View {
             model.appendChat(ChatMessage(fromUser: false, text: r.text))
             if model.settings.jarvisSpeaks { voice.speak(r.text) }
             if r.openConnect {
-                connectPersonID = r.connectPersonID ?? connectPersonID
+                if let id = r.connectPersonID {
+                    connectPersonID = id
+                    if model.connectionRun?.relativeID != id { model.autoStartConnection = true }
+                }
                 tab = 3
             } else if let pid = r.researchPersonID {
                 researchPersonID = pid
