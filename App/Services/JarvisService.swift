@@ -95,6 +95,8 @@ enum JarvisBrain {
         var text: String
         var openApp: EarthwatchAppID?
         var researchPersonID: UUID?
+        var connectPersonID: UUID?
+        var openConnect = false
     }
 
     static func respond(to input: String, model: AppModel, observatory: Observatory?) async -> Response {
@@ -107,6 +109,9 @@ enum JarvisBrain {
         case .research(let name):
             guard let p = JarvisParser.resolvePerson(name, in: tree) else {
                 return Response(text: "I couldn't find \"\(name)\" in your family tree. Add them in WorldTreeDNA first – I never research people outside your tree.")
+            }
+            if p.status.isProtectedAsLiving, !p.isOwner, model.owner != nil {
+                return Response(text: "\(p.fullName) is living, so I won't search the internet for them directly. Instead I'll research their deceased ancestors from what they've shared, one generation at a time, until our two family lines meet. Starting connection research.", connectPersonID: p.id, openConnect: true)
             }
             let restricted = p.status.isProtectedAsLiving ? " \(p.fullName) is living or of unknown status, so I'll only use information they've shared and your own records – no online searches." : ""
             return Response(text: "Starting the research workflow for \(p.fullName).\(restricted)", researchPersonID: p.id)
@@ -151,6 +156,16 @@ enum JarvisBrain {
             guard let obs = observatory else { return Response(text: "Observatory unavailable.") }
             let outcome = await obs.refresh(trigger: .manual)
             return Response(text: "Refresh finished: \(outcome.label).")
+        case .connect(let name):
+            guard let owner = model.owner else { return Response(text: "Create your owner profile first so I know whose tree to start from.") }
+            guard let p = JarvisParser.resolvePerson(name, in: tree) else {
+                return Response(text: "\(name) isn't in your tree yet. Add them with what they've shared – their parents' and grandparents' names and birth years – and I'll research upward until our lines meet.", openConnect: true)
+            }
+            let r = RelationshipCalculator.relationship(of: p.id, to: owner.id, in: tree)
+            if r.generationsFromA != nil {
+                return Response(text: "Already connected: \(p.fullName) is your \(r.label). Common ancestor(s): \(r.commonAncestorIDs.compactMap { tree.persons[$0]?.fullName }.joined(separator: " & ")).")
+            }
+            return Response(text: "Searching for the common ancestor between you and \(p.fullName). I'll climb both family lines through public records of deceased ancestors, bit by bit, and show you the evidence before anything is merged.", connectPersonID: p.id, openConnect: true)
         case .checkIn(let name):
             guard let p = JarvisParser.resolvePerson(name, in: tree) else { return Response(text: "I couldn't find \(name) in your tree.") }
             return Response(text: "Open Safety Center to record a check-in that \(p.fullName) shared with you. I never determine anyone's location myself.", openApp: .safetyCenter)

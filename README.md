@@ -45,3 +45,6 @@ EarthwatchCore (Swift package, unit-tested)          EarthwatchOS (SwiftUI app)
 
 ## License
 MIT — see [LICENSE](LICENSE).
+
+### Find how you're related (tree connection)
+Ask JARVIS *"How am I related to Jane Doe?"* or open **J.A.R.V.I.S. ▸ Connect**. Enter what your relative shared with you: their parents and grandparents, or a DNA match. JARVIS then researches the deceased ancestors on both sides bit by bit in public WikiTree records until the two trees meet at a common ancestor. It shows you the relationship, both paths and every source before you approve the merge. See `docs/PRIVACY.md`.

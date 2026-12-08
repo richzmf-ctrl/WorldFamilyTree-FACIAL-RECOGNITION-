@@ -12,6 +12,7 @@ public enum JarvisIntent: Equatable, Sendable {
     case status
     case refresh
     case checkIn(name: String)
+    case connect(name: String)
     case simulation(on: Bool)
     case help
     case search(String)
@@ -82,6 +83,11 @@ public enum JarvisParser {
             return .simulation(on: !(lower.contains("stop") || lower.contains("off") || lower.contains("end")))
         }
 
+        for pattern in ["how am i related to (.+)", "connect (?:my tree |our trees )?(?:with|to) (.+)", "find (?:my |the )?connection (?:to|with) (.+)", "how are (?:me and|i and) (.+) related"] {
+            if let m = captures(pattern, in: lower), let name = m.first {
+                return .connect(name: original(name, in: text))
+            }
+        }
         // "how is X related to Y" / "relationship between X and Y"
         for pattern in ["how is (.+) related to (.+)", "relationship between (.+) and (.+)", "what is (.+) to (.+)"] {
             if let m = captures(pattern, in: lower), m.count == 2 {
@@ -141,6 +147,7 @@ public enum JarvisParser {
     I run entirely on this iPhone. Try:
     • "Research Mary Smith" – plan and run genealogy research
     • "How is Mary Smith related to John Smith?"
+    • "How am I related to Jane Doe?" – research both family lines until they meet
     • "Find duplicates" / "Find conflicts"
     • "Famous relatives" – research leads (never claimed connections)
     • "Open satellites" / "Open GPS"

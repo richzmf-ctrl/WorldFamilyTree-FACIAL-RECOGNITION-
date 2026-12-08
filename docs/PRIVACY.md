@@ -15,3 +15,12 @@
 | Respect site terms | WikiTree, Internet Archive and Library of Congress are queried through their public APIs; FamilySearch, Find a Grave, NARA, UK National Archives and Ancestry are only opened in the browser. |
 | Satellites | Each layer states its real resolution (250 m – 2 km) and that it is not live video and cannot show people. |
 | Simulation | Synthetic agents named `SIM-…` in a fictional area with a permanent on-screen disclaimer. |
+
+## Tree connection finder ("How am I related to…?")
+
+JARVIS can find how you and a living relative are related by researching **both family lines upward** until they meet at a common ancestor.
+
+- The living relative is **never searched online**. You enter only what they shared with you (parents, grandparents, a GEDCOM file, or a DNA match), and you confirm that they shared it.
+- Only **deceased** ancestors are looked up, in public WikiTree profiles. Profiles marked living or private (privacy below 50) are skipped.
+- A match is accepted only when the evidence score is at least 72%, nothing conflicts, and no other candidate scores almost as high. Otherwise JARVIS stops and lists questions to ask your relative.
+- Everything found goes into a **hypothesis copy** of your tree. Nothing is added to your real tree until you review the evidence chain (each record has its confidence and a source link) and tap **Approve & merge trees**.

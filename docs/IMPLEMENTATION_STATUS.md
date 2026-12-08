@@ -60,3 +60,14 @@ The repository contained no V0.1.0 / V0.2.0 source code (only a README), so ther
 * **Latest CI result:** 44/44 core engine tests and 7/7 app tests on the iPhone simulator passed, zero compiler warnings, unsigned Release IPA archived (`EarthwatchOS-0.3.0-3-unsigned.ipa`, ~1.7 MB).
 * **Verified automatically in CI:** compilation for iOS device and simulator, core engine tests, app tests (persistence round-trip, encryption at rest, consent revocation deleting templates, GEDCOM-driven JARVIS suggestions, Vision on a blank image, honest offline refresh logging).
 * **Not verifiable in CI (needs a physical iPhone):** Face ID, camera capture, real-world face verification accuracy, speech recognition, background task scheduling frequency, live network feeds (CI runners do not exercise the app's network calls). Please test these on device after signing.
+
+## Update: tree connection finder
+
+| Feature | Status |
+|---|---|
+| `ConnectionSearch` (Core): climbs both lines one generation at a time, relative's side first, until they meet at a common ancestor | Done – unit tested with a mock source |
+| WikiTree source (`searchPerson` + `getRelatives`), skipping living and private profiles | Done – parser tested; live calls depend on WikiTree availability |
+| Safeguards: no online search of living people, ambiguity guard, conflict guard, deduplication of meeting ancestors (same key, or score ≥ 93% with birth years within 2) | Done – tested |
+| JARVIS: "How am I related to Jane Doe?", "connect our trees with …" | Done |
+| JARVIS ▸ Connect tab: entry form for what the relative shared, starting from a DNA match, live log, questions to ask, continue research, both paths, evidence chain, DNA consistency check, approve or discard | Done – not tested on a device |
+| Other record sources (FamilySearch and similar, which need an OAuth login) | Not started – the `GenealogySource` protocol lets them be added later |

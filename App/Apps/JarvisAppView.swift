@@ -9,6 +9,8 @@ struct JarvisAppView: View {
     @State private var tab = 0
     @State private var activeRun: ResearchRun?
     @State private var researchPersonID: UUID?
+    @State private var connectPersonID: UUID?
+    @State private var autoConnect = false
 
     var body: some View {
         AppScaffold(app: .jarvis) {
@@ -16,6 +18,7 @@ struct JarvisAppView: View {
                 Picker("", selection: $tab) {
                     Text("Assistant").tag(0)
                     Text("Research").tag(1)
+                    Text("Connect").tag(3)
                     Text("Review (\(model.proposals.filter { $0.status == .pending }.count))").tag(2)
                 }
                 .pickerStyle(.segmented)
@@ -23,6 +26,7 @@ struct JarvisAppView: View {
                 switch tab {
                 case 0: assistant
                 case 1: research
+                case 3: ConnectionFinderView(relativeID: $connectPersonID)
                 default: ProposalReviewList()
                 }
             }
@@ -97,7 +101,10 @@ struct JarvisAppView: View {
             let r = await JarvisBrain.respond(to: trimmed, model: model, observatory: observatory)
             model.appendChat(ChatMessage(fromUser: false, text: r.text))
             if model.settings.jarvisSpeaks { voice.speak(r.text) }
-            if let pid = r.researchPersonID {
+            if r.openConnect {
+                connectPersonID = r.connectPersonID ?? connectPersonID
+                tab = 3
+            } else if let pid = r.researchPersonID {
                 researchPersonID = pid
                 tab = 1
                 startResearch(pid)
