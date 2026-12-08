@@ -1,0 +1,89 @@
+name: EarthwatchOS
+options:
+  bundleIdPrefix: com.zmf.earthwatch
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "3"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Manual
+    TARGETED_DEVICE_FAMILY: "1"
+packages:
+  EarthwatchCore:
+    path: Core
+targets:
+  EarthwatchOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    dependencies:
+      - package: EarthwatchCore
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: EARTHWATCH
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: ""
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [fetch, processing]
+        BGTaskSchedulerPermittedIdentifiers: [com.zmf.earthwatch.refresh]
+        NSFaceIDUsageDescription: EARTHWATCH uses Face ID to unlock the app for its owner only.
+        NSCameraUsageDescription: Take family photos and videos for your private, encrypted Face Memory archive and run consented check-in station verification.
+        NSMicrophoneUsageDescription: Record video sound and speak to J.A.R.V.I.S.
+        NSSpeechRecognitionUsageDescription: J.A.R.V.I.S. recognises your voice commands on this device.
+        NSPhotoLibraryUsageDescription: Import family photographs and videos into your encrypted archive.
+        NSPhotoLibraryAddUsageDescription: Export authorised family photo albums to your library.
+        NSLocationWhenInUseUsageDescription: Optional - lets the owner attach their own location to their own check-ins.
+        ITSAppUsesNonExemptEncryption: false
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: GEDCOM
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.zmf.earthwatch.gedcom]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.zmf.earthwatch.gedcom
+            UTTypeDescription: GEDCOM genealogy file
+            UTTypeConformsTo: [public.plain-text]
+            UTTypeTagSpecification:
+              public.filename-extension: [ged, gedcom]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zmf.earthwatch.os
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_PREVIEWS: YES
+        CODE_SIGNING_ALLOWED: NO
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+  EarthwatchOSTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: AppTests
+    dependencies:
+      - target: EarthwatchOS
+      - package: EarthwatchCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+schemes:
+  EarthwatchOS:
+    build:
+      targets:
+        EarthwatchOS: all
+        EarthwatchOSTests: [test]
+    test:
+      targets:
+        - EarthwatchOSTests
+      gatherCoverageData: false
