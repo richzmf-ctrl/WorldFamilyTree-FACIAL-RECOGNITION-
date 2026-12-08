@@ -71,3 +71,14 @@ The repository contained no V0.1.0 / V0.2.0 source code (only a README), so ther
 | JARVIS: "How am I related to Jane Doe?", "connect our trees with …" | Done |
 | JARVIS ▸ Connect tab: entry form for what the relative shared, starting from a DNA match, live log, questions to ask, continue research, both paths, evidence chain, DNA consistency check, approve or discard | Done – not tested on a device |
 | Other record sources (FamilySearch and similar, which need an OAuth login) | Not started – the `GenealogySource` protocol lets them be added later |
+
+## Update: smarter search and evidence from your own browsing
+
+| Feature | Status |
+|---|---|
+| WikiTree multi-strategy search: birth or death year ±2 (`dateSpread`), maiden and married surnames, nicknames (Bill↔William, Polly↔Mary …), birthplace, and an estimated birth window from relatives when no dates are known | Done – query building is unit tested; checked by hand against the live API (an exact-year search returned 0 results for a 1-year typo, `dateSpread=2` found the person) |
+| Family confirmation: the top candidates' parents, children and spouses are compared with your tree, which separates people who share a common name | Done – tested |
+| Near-miss candidates listed per stuck person with **This is them** | Done – tested |
+| Research browser (WKWebView) with site search shortcuts, Paste link from Safari, and **"… is on this page"** | Done – not tested on a device |
+| "It's on the website I was on" (JARVIS): reads the page you viewed last (schema.org JSON-LD, Find a Grave style labels and family lists, "son/daughter of … and …" prose, title years), scores how well it fits, and lets you edit and approve | Done – extractor tested on Find a Grave, WikiTree, JSON-LD and obituary samples. Real sites change their layout, so you always review what was read |
+| Share extension (send a page from Safari straight into the app) | Not started – use Paste link for now |

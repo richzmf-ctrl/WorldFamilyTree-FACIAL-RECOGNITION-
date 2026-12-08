@@ -24,3 +24,11 @@ JARVIS can find how you and a living relative are related by researching **both 
 - Only **deceased** ancestors are looked up, in public WikiTree profiles. Profiles marked living or private (privacy below 50) are skipped.
 - A match is accepted only when the evidence score is at least 72%, nothing conflicts, and no other candidate scores almost as high. Otherwise JARVIS stops and lists questions to ask your relative.
 - Everything found goes into a **hypothesis copy** of your tree. Nothing is added to your real tree until you review the evidence chain (each record has its confidence and a source link) and tap **Approve & merge trees**.
+
+### When JARVIS can't find someone: your own browsing
+
+- **Search the web** opens a research browser inside the app with ready-made searches on FamilySearch, Find a Grave, WikiTree, BillionGraves, Ancestry's free index, Chronicling America and the web. You do the browsing. Sign-ins to those sites stay in the app's private web storage.
+- When you say *"It's on the website I was on"*, or tap **"… is on this page"**, JARVIS reads that one page on the phone: schema.org data, labels such as Birth, Death and Parents, and phrases like "son of … and …". It shows you what it read, how well it fits the person, and any conflicts. You can correct it before you approve.
+- Only the facts you approve and the page link are kept, as a source in the research copy of your tree. The page text stays in memory only and is never uploaded.
+- **Paste link** opens a page you found in Safari inside the research browser, using iOS's paste button, which doesn't show a clipboard permission prompt.
+- **This is them** lets you confirm one of JARVIS's near-miss candidates yourself. The evidence chain records that you made that decision.
